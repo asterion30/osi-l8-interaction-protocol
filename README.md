@@ -24,7 +24,7 @@ Para proporcionar total transparencia a auditores de seguridad, ingenieros de si
 | **Monotonic Taint Tracking & Origin Traceability** | ✅ **Implemented** | [`src/governance/taint.rs`](src/governance/taint.rs) (`TaintEvent`, `source_descriptor`, private fields) |
 | **Zero-Deps Policy Engine (`.conf`)** | ✅ **Implemented** | [`src/governance/policy.rs`](src/governance/policy.rs), [`policies/default_msac.conf`](policies/default_msac.conf) (con `custom_dlp_deny_pattern`) |
 | **Stateful TCP Transport & 3-Way Handshake FSM** | ✅ **Implemented** | [`src/transport/`](src/transport/) (`SessionRole::Initiator` vs `Responder`, atomic mutation) |
-| **MCP (JSON-RPC) Shield Adapter & E2E Proxy** | ✅ **Implemented (Deployable Sidecar & Gateway Binaries)** | [`src/bridge/`](src/bridge/), [`tests/test_mcp_proxy_e2e.rs`](tests/test_mcp_proxy_e2e.rs), [`src/bin/`](src/bin/) (Transporte `--stdio` para Claude/Cursor, puente `--backend-cmd` de procesos hijo, Dual-PSK zero-downtime, CSPRNG, Anti-Replay fail-closed, SIEM JSONL) |
+| **MCP (JSON-RPC) Shield Adapter & E2E Proxy** | ✅ **Implemented (Deployable Sidecar & Gateway Binaries)** | [`src/bridge/`](src/bridge/), [`tests/test_mcp_proxy_e2e.rs`](tests/test_mcp_proxy_e2e.rs), [`src/bin/`](src/bin/) (Transporte `--stdio` + notificaciones JSON-RPC 2.0 para Antigravity/Claude/Cursor/VS Code, puente `--backend-cmd`, Dual-PSK zero-downtime, CSPRNG, Anti-Replay fail-closed, SIEM JSONL) |
 | **Production Deployment & SIEM Assets** | ✅ **Implemented & Hardened** | [`deploy/`](deploy/) (Reglas SIEM Wazuh nativas en `deploy/siem/wazuh/`, Dockerfile no-root UID 10001, docker-compose aislado, unidades systemd) |
 | **Linux Kernel eBPF / LSM Socket Hooks** | 🗺️ **Architectural Specification (Roadmap)** | [`docs/ARCHITECTURE_SPEC.md`](docs/ARCHITECTURE_SPEC.md) (Fase 4 del estándar) |
 
@@ -80,7 +80,7 @@ El micro-benchmark de rendimiento fue ejecutado tras un periodo de calentamiento
 ## 🚀 Inicio Rápido (Quickstart)
 
 ```bash
-# 1. Ejecutar la suite completa de 83 pruebas de integración y unitarias
+# 1. Ejecutar la suite completa de 84 pruebas de integración y unitarias
 cargo test --locked --all-targets --all-features
 
 # 2. Auditar formalmente el conteo de pruebas por componente
@@ -275,7 +275,7 @@ osi-l8-interaction-protocol/
 │   └── transport/                                        # Capa de transporte y sesión con estado
 │       ├── mod.rs                                        # IlpStream sobre sockets TCP / Read+Write
 │       └── session.rs                                    # IlpSession y FSM de 3-Way Intent Handshake
-├── tests/                                                # 83 tests de integración y verificación E2E (100% pasando)
+├── tests/                                                # 84 tests de integración y verificación E2E (100% pasando)
 │   ├── test_ipdu_wire.rs                                 # Fuzz, bounds checking, length-prefix MAC y simetría binaria (10 tests)
 │   ├── test_firewall_msac.rs                             # Validación de políticas .conf, taint, custom DLP y MSAC (16 tests)
 │   ├── test_transport_fsm.rs                             # FSM de roles (Initiator/Responder) y plazos (7 tests)
@@ -283,7 +283,7 @@ osi-l8-interaction-protocol/
 │   ├── test_handshake_simulation.rs                      # Simulación multi-turno 3-Way Handshake (1 test)
 │   ├── test_mcp_bridge.rs                                # Mapeo estricto, correlación con TTL, purga e in-flight (11 tests)
 │   ├── test_mcp_proxy_e2e.rs                             # Túnel MCP E2E: ChaCha20, Dual-PSK, JSONL SIEM, Slowloris, ReplayGuard (18 tests)
-│   └── test_cli_binaries.rs                              # Subprocess smoke tests CLI, túnel stdio, backend hijo, SIGTERM (10 tests)
+│   └── test_cli_binaries.rs                              # Subprocess smoke tests CLI, túnel stdio, notificaciones JSON-RPC 2.0, backend hijo, SIGTERM (11 tests)
 └── examples/
     ├── benchmark_latency.rs                              # Benchmark estadístico riguroso (p50, p95, p99)
     ├── live_agent_proxy.rs                               # Comunicación en vivo entre 2 agentes por TCP

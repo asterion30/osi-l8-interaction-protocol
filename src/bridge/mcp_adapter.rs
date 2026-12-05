@@ -113,13 +113,14 @@ impl std::error::Error for McpBridgeError {
 }
 
 #[cfg(feature = "mcp")]
-/// Estructura estándar de una llamada RPC del Model Context Protocol (JSON-RPC 2.0).
+/// Estructura estándar de una llamada o notificación RPC del Model Context Protocol (JSON-RPC 2.0).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpRpcRequest {
     pub jsonrpc: String,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub id: serde_json::Value,
     pub method: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub params: serde_json::Value,
 }
 
@@ -152,6 +153,12 @@ impl McpRpcRequest {
                 "arguments": arguments,
             }),
         }
+    }
+
+    /// Indica si el mensaje JSON-RPC 2.0 es una notificación (sin campo `id`).
+    #[inline]
+    pub fn is_notification(&self) -> bool {
+        self.id.is_null()
     }
 
     /// Retorna el nombre de la herramienta o identificador de recurso si la solicitud lo expone.
@@ -337,10 +344,13 @@ impl McpBridge {
             "tools/call" | "resources/read" | "prompts/get" => Performative::ProposeIntent,
             "initialize"
             | "notifications/initialized"
+            | "notifications/progress"
+            | "notifications/roots/list_changed"
             | "ping"
             | "tools/list"
             | "prompts/list"
-            | "resources/list" => Performative::DiscoverSkill,
+            | "resources/list"
+            | "resources/templates/list" => Performative::DiscoverSkill,
             _ => return Err(McpBridgeError::UnsupportedMethod(req.method.clone())),
         };
 

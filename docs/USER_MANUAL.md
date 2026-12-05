@@ -55,7 +55,7 @@ Este manual proporciona una guía integral para entender, compilar, ejecutar y t
 # Compilar la biblioteca y binarios
 cargo build --locked
 
-# Ejecutar la suite completa de tests unitarios y de integración (83 tests)
+# Ejecutar la suite completa de tests unitarios y de integración (84 tests)
 cargo test --locked --all-targets --all-features
 
 # Auditar y verificar el conteo formal de pruebas
@@ -269,14 +269,78 @@ cargo run --bin ilp_mcp_sidecar --features mcp -- --check-config --policy polici
 ILP_PSK_HEX="00112233445566778899aabbccddeeff" cargo run --bin ilp_mcp_gateway --features mcp -- --check-config
 ```
 
-#### 4. Transporte Stdio & Integración con Clientes de Escritorio (Claude Desktop / Cursor)
+#### 4. Transporte Stdio & Guía de Integración con Entornos de Desarrollo Agéntico (Antigravity, Claude Desktop, Cursor, VS Code / Cline / Windsurf)
 
-Cuando un cliente MCP local (como Claude Desktop o Cursor) ejecuta herramientas lanzando subprocesos en lugar de conectarse por TCP, `ilp_mcp_sidecar` puede invocarse en modo `--stdio`.
+Cuando un entorno de desarrollo agéntico o cliente MCP local ejecuta herramientas lanzando subprocesos sobre `stdin`/`stdout`, `ilp_mcp_sidecar` actúa como **proxy transparente en modo `--stdio`** hacia un `ilp_mcp_gateway` (local o remoto), soportando el ciclo completo MCP JSON-RPC 2.0 incluyendo notificaciones sin campo `id` (`notifications/initialized`, `notifications/progress`, `notifications/roots/list_changed`).
 
 > [!IMPORTANT]
-> **Aislamiento Absoluto de Stdio:** En modo `--stdio`, el Sidecar redirige **todos** los banners de inicio, diagnósticos y métricas de cierre a `stderr`. El descriptor `stdout` queda reservado al 100% para respuestas JSON-RPC válidas delimitadas por `\n`, previniendo corrupción de tramas en el parser del cliente LLM.
+> **Aislamiento Absoluto de Stdio:** En modo `--stdio`, el Sidecar redirige **todos** los banners de inicio, diagnósticos y métricas de cierre a `stderr`. El descriptor `stdout` queda reservado al 100% para respuestas JSON-RPC válidas delimitadas por `\n`, previniendo corrupción de tramas en el parser del cliente agéntico.
 
-Ejemplo de configuración en `claude_desktop_config.json`:
+##### Paso Previo Común (Compilar binarios y crear PSK `0600`)
+```bash
+# 1. Compilar los binarios de producción optimizados
+cargo build --release --locked --features mcp --bins
+
+# 2. Generar clave pre-compartida de 128 bits con permisos estrictos 0600
+mkdir -p ~/.capa8
+openssl rand -hex 16 > ~/.capa8/psk.key
+chmod 600 ~/.capa8/psk.key
+
+# 3. Levantar el Gateway envolviendo el servidor MCP real (ej. filesystem o un servidor propio)
+./target/release/ilp_mcp_gateway \
+  --listen 127.0.0.1:9002 \
+  --backend-cmd npx \
+  --backend-arg -y \
+  --backend-arg @modelcontextprotocol/server-filesystem \
+  --backend-arg /ruta/al/directorio/permitido \
+  --psk-file ~/.capa8/psk.key \
+  --audit-log ~/.capa8/gateway_audit.jsonl
+```
+
+---
+
+##### A. Integración con Google Antigravity (v2.x — Plugin Local Recomendado)
+
+En **Antigravity 2.x**, la forma recomendada de exponer el escudo Capa 8 para que aparezca gestionable en la pestaña **Plugins** de la barra lateral izquierda (con interruptor de encendido/apagado en vivo y activo por defecto en todos tus proyectos) es empaquetarlo como un **plugin local** en `~/.gemini/config/plugins/capa8-shield/`:
+
+1. Crea `~/.gemini/config/plugins/capa8-shield/plugin.json`:
+   ```json
+   {
+     "name": "capa8-shield",
+     "displayName": "Capa 8 ILP Shield",
+     "version": "0.1.0",
+     "description": "Firewall cognitivo MSAC y túnel binario cifrado ChaCha20 + SipHash-2-4 para herramientas MCP.",
+     "suggestedPrompts": [
+       "Verifica el estado del servidor MCP protegido por Capa 8",
+       "Prueba una llamada MCP y audita los eventos en sidecar_audit.jsonl",
+       "Valida el bloqueo Zero-Connect ante una carga con datos sensibles"
+     ]
+   }
+   ```
+2. Crea `~/.gemini/config/plugins/capa8-shield/mcp_config.json`:
+   ```json
+   {
+     "mcpServers": {
+       "capa8-shield": {
+         "command": "/ruta/absoluta/a/target/release/ilp_mcp_sidecar",
+         "args": [
+           "--stdio",
+           "--gateway", "127.0.0.1:9002",
+           "--policy", "/ruta/absoluta/a/policies/default_msac.conf",
+           "--psk-file", "/home/<usuario>/.capa8/psk.key",
+           "--audit-log", "/home/<usuario>/.capa8/sidecar_audit.jsonl"
+         ]
+       }
+     }
+   }
+   ```
+   *(Alternativamente, si no deseas usar un plugin, puedes colocar el bloque `mcpServers` directamente en `~/.gemini/config/mcp_config.json`.)*
+
+---
+
+##### B. Integración con Claude Desktop (`claude_desktop_config.json`)
+
+Agrega el servidor en `~/.config/Claude/claude_desktop_config.json` (Linux) o `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
 ```json
 {
   "mcpServers": {
@@ -284,13 +348,66 @@ Ejemplo de configuración en `claude_desktop_config.json`:
       "command": "/usr/local/bin/ilp_mcp_sidecar",
       "args": [
         "--stdio",
-        "--gateway", "192.168.1.50:9002",
-        "--policy", "/etc/capa8/msac.conf",
+        "--gateway", "127.0.0.1:9002",
+        "--policy", "/etc/capa8/default_msac.conf",
+        "--psk-file", "/etc/capa8/psk.key",
+        "--audit-log", "/var/log/capa8/sidecar_audit.jsonl"
+      ]
+    }
+  }
+}
+```
+
+---
+
+##### C. Integración con Cursor (`.cursor/mcp.json` o `~/.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "capa8-shield": {
+      "command": "/usr/local/bin/ilp_mcp_sidecar",
+      "args": [
+        "--stdio",
+        "--gateway", "127.0.0.1:9002",
+        "--policy", "/etc/capa8/default_msac.conf",
         "--psk-file", "/etc/capa8/psk.key"
       ]
     }
   }
 }
+```
+
+---
+
+##### D. Integración con VS Code (GitHub Copilot MCP), Windsurf y Cline
+
+- **VS Code** (`.vscode/mcp.json`, usa clave raíz `"servers"` y `"type": "stdio"`):
+  ```json
+  {
+    "servers": {
+      "capa8-shield": {
+        "type": "stdio",
+        "command": "/usr/local/bin/ilp_mcp_sidecar",
+        "args": [
+          "--stdio",
+          "--gateway", "127.0.0.1:9002",
+          "--policy", "/etc/capa8/default_msac.conf",
+          "--psk-file", "/etc/capa8/psk.key"
+        ]
+      }
+    }
+  }
+  ```
+- **Windsurf** (`~/.codeium/windsurf/mcp_config.json`) y **Cline** (`cline_mcp_settings.json`): utilizan exactamente el mismo esquema `mcpServers` mostrado para Cursor y Claude Desktop.
+
+##### Verificación Rápida en Vivo (Observabilidad Forense & Cifrado)
+```bash
+# 1. Observar eventos ALLOW y bloqueos DROP (Zero-Connect) en tiempo real:
+tail -f ~/.capa8/sidecar_audit.jsonl ~/.capa8/gateway_audit.jsonl
+
+# 2. Comprobar que en el puerto 9002 solo viajan tramas I-PDU cifradas con ChaCha20:
+sudo tcpdump -i lo -n -l -X port 9002
 ```
 
 #### 5. Gateway con Subproceso Backend (`--backend-cmd`)

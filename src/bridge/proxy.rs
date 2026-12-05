@@ -364,6 +364,17 @@ impl ChildBackendProcess {
         })
     }
 
+    /// Envía una notificación delimitada por línea al hijo sin esperar respuesta (JSON-RPC 2.0 notification).
+    pub fn send_only(&mut self, req_line: &str) -> Result<(), String> {
+        self.stdin
+            .write_all(req_line.as_bytes())
+            .map_err(|e| format!("Child stdin write error: {}", e))?;
+        self.stdin
+            .flush()
+            .map_err(|e| format!("Child stdin flush error: {}", e))?;
+        Ok(())
+    }
+
     /// Envía una solicitud delimitada por línea al hijo y lee la respuesta acotada a `max_bytes`.
     pub fn send_and_receive(&mut self, req_line: &str, max_bytes: usize) -> Result<String, String> {
         self.stdin
@@ -481,11 +492,13 @@ pub enum ClientIngressResult {
     Forwarded {
         packet: IpduPacket,
         decision: FilterDecision,
+        is_notification: bool,
     },
     /// Petición bloqueada preventivamente en memoria (cero conexiones de red abiertas).
     Blocked {
         error_response: serde_json::Value,
         decision: FilterDecision,
+        is_notification: bool,
     },
 }
 
@@ -513,7 +526,13 @@ impl McpProxyRelay {
         let req: McpRpcRequest = serde_json::from_str(raw_jsonrpc)
             .map_err(|e| McpBridgeError::InvalidJsonRpc(format!("Parse error: {}", e)))?;
 
-        let session_uuid = correlation.register_session(client_conn_id, &req.id, session_ttl)?;
+        let is_notification = req.is_notification();
+        let session_uuid = if is_notification {
+            crate::ipdu::auth::generate_cryptographic_session_uuid()?
+        } else {
+            correlation.register_session(client_conn_id, &req.id, session_ttl)?
+        };
+
         let packet = McpBridge::encapsulate_request_with_session(
             &req,
             session_uuid,
@@ -524,10 +543,16 @@ impl McpProxyRelay {
         let decision = firewall.inspect_egress(taint_context, &packet);
 
         if decision.is_allowed() {
-            Ok(ClientIngressResult::Forwarded { packet, decision })
+            Ok(ClientIngressResult::Forwarded {
+                packet,
+                decision,
+                is_notification,
+            })
         } else {
             // Limpiar la sesión correlacionada para evitar fugas de memoria por peticiones bloqueadas
-            let _ = correlation.resolve_session(client_conn_id, &req.id, session_uuid);
+            if !is_notification {
+                let _ = correlation.resolve_session(client_conn_id, &req.id, session_uuid);
+            }
 
             let err_code = decision.error_code.map(|c| c.as_i32()).unwrap_or(-32000);
             let err_resp = serde_json::json!({
@@ -543,6 +568,7 @@ impl McpProxyRelay {
             Ok(ClientIngressResult::Blocked {
                 error_response: err_resp,
                 decision,
+                is_notification,
             })
         }
     }
@@ -625,6 +651,7 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
         Ok(ClientIngressResult::Forwarded {
             mut packet,
             decision,
+            is_notification,
         }) => {
             write_audit_log_line(
                 cfg.audit_log_path.as_deref(),
@@ -661,6 +688,10 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
 
                     let mut ilp_stream = IlpStream::new(gateway_tcp);
                     if ilp_stream.send_packet(&packet).is_ok() {
+                        // Las notificaciones JSON-RPC 2.0 no esperan respuesta ni escriben en stdout.
+                        if is_notification {
+                            return true;
+                        }
                         if let Ok(mut resp_packet) = ilp_stream.recv_packet() {
                             // Verificación de MAC en la respuesta si PSK está activa
                             if let Some(ref key) = cfg.psk {
@@ -781,6 +812,9 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
                     }
                 }
                 Err(e) => {
+                    if is_notification {
+                        return true;
+                    }
                     let err_resp = serde_json::json!({
                         "jsonrpc": "2.0",
                         "id": null,
@@ -799,6 +833,7 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
         Ok(ClientIngressResult::Blocked {
             error_response,
             decision,
+            is_notification,
         }) => {
             metrics_worker
                 .dropped_evaluations
@@ -807,6 +842,9 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
                 cfg.audit_log_path.as_deref(),
                 &decision.audit_record.to_jsonl_line("mcp_sidecar"),
             );
+            if is_notification {
+                return true;
+            }
             let mut err_str = error_response.to_string();
             err_str.push('\n');
             if client_writer.write_all(err_str.as_bytes()).is_err()
@@ -1397,6 +1435,25 @@ impl McpGatewayServer {
                                     now_ms, packet.header().session_uuid
                                 );
                                 write_audit_log_line(cfg.audit_log_path.as_deref(), &log_line);
+
+                                // Las notificaciones JSON-RPC 2.0 (sin `id`) se reenvían al backend sin esperar respuesta.
+                                if mcp_req.is_notification() {
+                                    if let Ok(mut req_str) = serde_json::to_string(&mcp_req) {
+                                        req_str.push('\n');
+                                        if let Some(ref child_mutex) = child_proc {
+                                            if let Ok(mut guard) = child_mutex.lock() {
+                                                let _ = guard.send_only(&req_str);
+                                            }
+                                        } else if let Ok(mut backend) =
+                                            TcpStream::connect(&backend_target)
+                                        {
+                                            let _ = backend.set_write_timeout(Some(cfg.io_timeout));
+                                            let _ = backend.write_all(req_str.as_bytes());
+                                            let _ = backend.flush();
+                                        }
+                                    }
+                                    continue;
+                                }
 
                                 // Comunicación con el servidor de herramientas de backend (TCP o Proceso Hijo stdio)
                                 let backend_result = (|| -> Result<McpRpcResponse, String> {

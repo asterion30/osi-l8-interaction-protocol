@@ -737,3 +737,119 @@ fn test_e2e_gateway_backend_cmd_child_process() {
     let sc_status = sc_child.wait().expect("Wait for sidecar");
     assert!(sc_status.success());
 }
+
+#[test]
+fn test_e2e_stdio_jsonrpc_notification_handshake() {
+    let sidecar_bin = env!("CARGO_BIN_EXE_ilp_mcp_sidecar");
+    let gateway_bin = env!("CARGO_BIN_EXE_ilp_mcp_gateway");
+
+    let gw_port = TcpListener::bind("127.0.0.1:0")
+        .expect("Bind ephemeral port")
+        .local_addr()
+        .expect("Local addr")
+        .port();
+    let gw_addr = format!("127.0.0.1:{}", gw_port);
+    let psk_hex = "aabbccddeeff00112233445566778899";
+
+    // Backend stdio mock que ignora notificaciones (sin campo "id") y responde a initialize y tools/list
+    let mock_script = r#"
+while IFS= read -r line; do
+    case "$line" in
+        *'"method":"initialize"'*)
+            echo '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}}}}'
+            ;;
+        *'"method":"notifications/initialized"'*)
+            # Notificación JSON-RPC 2.0: no emitir respuesta en stdout
+            ;;
+        *'"method":"tools/list"'*)
+            echo '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ping_tool"}]}}'
+            ;;
+    esac
+done
+"#;
+
+    let gw_child = Command::new(gateway_bin)
+        .args([
+            "--listen",
+            &gw_addr,
+            "--backend-cmd",
+            "sh",
+            "--backend-arg",
+            "-c",
+            "--backend-arg",
+            mock_script,
+            "--psk",
+            psk_hex,
+        ])
+        .spawn()
+        .expect("Spawn gateway with --backend-cmd");
+    let _gw_guard = ChildGuard(gw_child);
+
+    let mut gw_ready = false;
+    for _ in 0..50 {
+        if TcpStream::connect(&gw_addr).is_ok() {
+            gw_ready = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gw_ready, "Gateway must be listening");
+
+    use std::process::Stdio;
+    let mut sc_child = Command::new(sidecar_bin)
+        .args([
+            "--stdio",
+            "--gateway",
+            &gw_addr,
+            "--policy",
+            "policies/default_msac.conf",
+            "--psk",
+            psk_hex,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("Spawn sidecar");
+
+    let mut sc_stdin = sc_child.stdin.take().expect("Child stdin");
+    let sc_stdout = sc_child.stdout.take().expect("Child stdout");
+    let mut sc_stdout_reader = BufReader::new(sc_stdout);
+
+    // 1. initialize (con id: 0)
+    let init_req = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n";
+    sc_stdin.write_all(init_req.as_bytes()).expect("Write init");
+    sc_stdin.flush().expect("Flush init");
+
+    let mut init_resp = String::new();
+    sc_stdout_reader
+        .read_line(&mut init_resp)
+        .expect("Read init resp");
+    let parsed_init: serde_json::Value = serde_json::from_str(&init_resp).expect("Parse init resp");
+    assert_eq!(parsed_init["id"], 0);
+
+    // 2. notifications/initialized (SIN campo id -> notificación JSON-RPC 2.0)
+    let notif = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
+    sc_stdin.write_all(notif.as_bytes()).expect("Write notif");
+    sc_stdin.flush().expect("Flush notif");
+
+    // 3. tools/list (con id: 1) -> la siguiente línea en stdout DEBE ser la respuesta a id: 1 (sin ruido por la notificación)
+    let list_req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n";
+    sc_stdin
+        .write_all(list_req.as_bytes())
+        .expect("Write tools/list");
+    sc_stdin.flush().expect("Flush tools/list");
+
+    let mut list_resp = String::new();
+    sc_stdout_reader
+        .read_line(&mut list_resp)
+        .expect("Read tools/list resp");
+    let parsed_list: serde_json::Value =
+        serde_json::from_str(&list_resp).expect("Parse tools/list resp");
+    assert_eq!(parsed_list["id"], 1);
+    assert_eq!(parsed_list["result"]["tools"][0]["name"], "ping_tool");
+
+    drop(sc_stdin);
+    let sc_status = sc_child.wait().expect("Wait for sidecar");
+    assert!(sc_status.success());
+}

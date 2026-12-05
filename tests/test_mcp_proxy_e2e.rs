@@ -1211,8 +1211,13 @@ fn test_graceful_shutdown_waits_for_inflight_request() {
         send_mcp_request(sidecar_addr.as_str(), &req)
     });
 
-    // Esperar a que la petición sea aceptada y esté en vuelo en el Sidecar
-    thread::sleep(Duration::from_millis(30));
+    // Esperar de forma acotada a que la petición sea aceptada y esté en vuelo en el Sidecar
+    let wait_start = Instant::now();
+    while sidecar.active_connections.load(Ordering::SeqCst) == 0
+        && wait_start.elapsed() < Duration::from_millis(500)
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
     assert!(
         sidecar.active_connections.load(Ordering::SeqCst) > 0,
         "Debe haber al menos 1 conexión activa en vuelo"
