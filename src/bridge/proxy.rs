@@ -604,6 +604,15 @@ impl IlpMcpGateway {
 }
 
 #[cfg(feature = "mcp")]
+/// Extrae el campo `id` original de una línea JSON-RPC cruda (si existe) para propagarlo en respuestas de error.
+fn extract_raw_jsonrpc_id(line: &str) -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|v| v.get("id").cloned())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+#[cfg(feature = "mcp")]
 /// Despacha una línea JSON-RPC de cliente evaluándola contra el firewall cognitivo (Zero-Connect)
 /// y reenviándola al Gateway si es aprobada. Escribe la respuesta JSON-RPC en el `client_writer`.
 /// Retorna `true` si la conexión sigue viva, `false` si el cliente cerró o falló la escritura.
@@ -796,9 +805,14 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
                                 }
                             }
                         } else {
+                            let req_id = extract_raw_jsonrpc_id(line);
+                            eprintln!(
+                                "[ilp_mcp_sidecar] Error recibiendo respuesta I-PDU del Gateway ({})",
+                                gateway_target
+                            );
                             let err_resp = serde_json::json!({
                                 "jsonrpc": "2.0",
-                                "id": null,
+                                "id": req_id,
                                 "error": {
                                     "code": -32002,
                                     "message": "ILP Sidecar: Failed to receive packet from Gateway"
@@ -815,9 +829,14 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
                     if is_notification {
                         return true;
                     }
+                    let req_id = extract_raw_jsonrpc_id(line);
+                    eprintln!(
+                        "[ilp_mcp_sidecar] Fallo al conectar con Gateway ({}): {}",
+                        gateway_target, e
+                    );
                     let err_resp = serde_json::json!({
                         "jsonrpc": "2.0",
-                        "id": null,
+                        "id": req_id,
                         "error": {
                             "code": -32603,
                             "message": format!("Gateway connection failed: {}", e)
@@ -854,9 +873,10 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
             }
         }
         Err(McpBridgeError::DuplicateInFlightRequestId) => {
+            let req_id = extract_raw_jsonrpc_id(line);
             let err_resp = serde_json::json!({
                 "jsonrpc": "2.0",
-                "id": null,
+                "id": req_id,
                 "error": {
                     "code": -32600,
                     "message": "Duplicate in-flight request ID on connection"
@@ -871,9 +891,15 @@ pub fn dispatch_client_jsonrpc_request<W: Write>(
             }
         }
         Err(e) => {
+            let req_id = extract_raw_jsonrpc_id(line);
+            let preview: String = line.trim().chars().take(160).collect();
+            eprintln!(
+                "[ilp_mcp_sidecar] Error procesando petición JSON-RPC: {} | preview={:?}",
+                e, preview
+            );
             let err_resp = serde_json::json!({
                 "jsonrpc": "2.0",
-                "id": null,
+                "id": req_id,
                 "error": {
                     "code": -32600,
                     "message": format!("ILP Protocol error: {}", e)
@@ -1094,6 +1120,10 @@ impl McpSidecarServer {
                 Err(e) => {
                     return Err(Box::new(e));
                 }
+            }
+
+            if line.trim().is_empty() {
+                continue;
             }
 
             if !dispatch_client_jsonrpc_request(

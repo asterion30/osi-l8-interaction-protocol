@@ -113,9 +113,15 @@ impl std::error::Error for McpBridgeError {
 }
 
 #[cfg(feature = "mcp")]
+fn default_jsonrpc_version() -> String {
+    "2.0".to_string()
+}
+
+#[cfg(feature = "mcp")]
 /// Estructura estándar de una llamada o notificación RPC del Model Context Protocol (JSON-RPC 2.0).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpRpcRequest {
+    #[serde(default = "default_jsonrpc_version")]
     pub jsonrpc: String,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub id: serde_json::Value,
