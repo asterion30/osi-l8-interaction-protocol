@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capa 8 (ILP) — Guía Interactiva del Protocolo</title>
+  <link rel="stylesheet" href="/guide/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">L8</div>
+      <div class="brand-text">
+        <span class="brand-title">Capa 8</span>
+        <span class="brand-tag">RFC-ILP-2026</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <a href="/" class="pill-btn">← Dashboard en vivo</a>
+      <button type="button" id="btn-theme" class="pill-btn" aria-label="Cambiar tema claro u oscuro">Tema oscuro</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <main class="sheet">
+      <div class="sheet-header">
+        <div class="breadcrumb">01. Arquitectura Capa 8 / Guía Interactiva</div>
+        <div class="title-row">
+          <h1>Cómo funciona el Interaction Layer Protocol (ILP)</h1>
+          <div class="meta-pills">
+            <span class="meta-pill pill-sand">8 min</span>
+            <span class="meta-pill pill-mint">RFC-ILP-2026</span>
+            <span class="meta-pill pill-violet">8 pasos</span>
+          </div>
+        </div>
+        <p class="lead" id="lesson-subtitle">
+          Recorrido visual por el Firewall Cognitivo MSAC, el túnel binario I-PDU de 36 bytes, ChaCha20 y Zero-Connect.
+        </p>
+      </div>
+
+      <section class="kpi-strip" aria-label="Indicadores del paso actual">
+        <div class="kpi-card">
+          <span class="kpi-label">LATENCIA MSAC</span>
+          <strong class="kpi-value" id="kpi-latency">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">VEREDICTO</span>
+          <strong class="kpi-value" id="kpi-verdict">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">BYTES AL GATEWAY</span>
+          <strong class="kpi-value" id="kpi-bytes">—</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">CIFRADO / MAC</span>
+          <strong class="kpi-value" id="kpi-crypto">—</strong>
+        </div>
+      </section>
+
+      <section class="stage-box" aria-label="Diagrama animado interactivo del protocolo">
+        <svg id="stage-svg" class="stage-svg" viewBox="0 0 820 430" role="img" aria-label="Topología animada de Capa 8">
+          <defs>
+            <pattern id="iso-grid" width="40" height="23.094" patternUnits="userSpaceOnUse">
+              <path d="M 0 11.547 L 20 0 L 40 11.547 L 20 23.094 Z" fill="none" stroke="var(--grid)" stroke-width="0.9"/>
+            </pattern>
+            <linearGradient id="grad-agent" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#e7ddf5"/>
+              <stop offset="100%" stop-color="#cfc0ea"/>
+            </linearGradient>
+            <linearGradient id="grad-agent-taint" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fcdcbd"/>
+              <stop offset="100%" stop-color="#f2a96e"/>
+            </linearGradient>
+            <linearGradient id="grad-sidecar" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#d7ecbf"/>
+              <stop offset="100%" stop-color="#b6d790"/>
+            </linearGradient>
+            <linearGradient id="grad-sidecar-alert" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f7c9b6"/>
+              <stop offset="100%" stop-color="#e38866"/>
+            </linearGradient>
+            <linearGradient id="grad-gateway" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#cde2f7"/>
+              <stop offset="100%" stop-color="#9ec3eb"/>
+            </linearGradient>
+            <linearGradient id="grad-backend" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ece5d8"/>
+              <stop offset="100%" stop-color="#d8cebc"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Capa 1: Suelo isométrico -->
+          <g id="layer-floor">
+            <rect x="0" y="0" width="820" height="430" fill="url(#iso-grid)"/>
+          </g>
+
+          <!-- Capa 2: Enlaces de comunicación -->
+          <g id="layer-links">
+            <line id="link-1" x1="150" y1="265" x2="315" y2="210" class="link-line"/>
+            <line id="link-2" x1="395" y1="185" x2="535" y2="140" class="link-line link-tunnel"/>
+            <line id="link-3" x1="615" y1="160" x2="695" y2="225" class="link-line"/>
+          </g>
+
+          <!-- Capa 3: Paquetes animados -->
+          <g id="layer-packets"></g>
+
+          <!-- Capa 4: Nodos isométricos -->
+          <g id="layer-entities">
+            <!-- Nodo 1: Agente / IDE -->
+            <g id="node-agent" class="iso-node" transform="translate(110, 275)">
+              <polygon points="0,-34 62,-12 0,12 -62,-12" fill="url(#grad-agent)" id="agent-top" class="node-face"/>
+              <polygon points="-62,-12 0,12 0,44 -62,20" fill="#bfb0dc" id="agent-left" class="node-face"/>
+              <polygon points="62,-12 0,12 0,44 62,20" fill="#a896cc" id="agent-right" class="node-face"/>
+              <text y="-8" text-anchor="middle" class="node-title">Agente / IDE</text>
+              <text y="6" text-anchor="middle" class="node-sub" id="agent-sub">Antigravity · Claude</text>
+            </g>
+
+            <!-- Nodo 2: Sidecar MSAC -->
+            <g id="node-sidecar" class="iso-node" transform="translate(355, 195)">
+              <polygon points="0,-42 70,-16 0,10 -70,-16" fill="url(#grad-sidecar)" id="sidecar-top" class="node-face"/>
+              <polygon points="-70,-16 0,10 0,48 -70,22" fill="#9fc478" id="sidecar-left" class="node-face"/>
+              <polygon points="70,-16 0,10 0,48 70,22" fill="#89b060" id="sidecar-right" class="node-face"/>
+              <text y="-14" text-anchor="middle" class="node-title">ilp_mcp_sidecar</text>
+              <text y="0" text-anchor="middle" class="node-sub" id="sidecar-sub">Firewall MSAC</text>
+            </g>
+
+            <!-- Nodo 3: Gateway ILP -->
+            <g id="node-gateway" class="iso-node" transform="translate(575, 130)">
+              <polygon points="0,-40 68,-14 0,12 -68,-14" fill="url(#grad-gateway)" id="gateway-top" class="node-face"/>
+              <polygon points="-68,-14 0,12 0,48 -68,22" fill="#85b0df" id="gateway-left" class="node-face"/>
+              <polygon points="68,-14 0,12 0,48 68,22" fill="#6b99cc" id="gateway-right" class="node-face"/>
+              <text y="-12" text-anchor="middle" class="node-title">ilp_mcp_gateway</text>
+              <text y="2" text-anchor="middle" class="node-sub" id="gateway-sub">Verify + ReplayGuard</text>
+            </g>
+
+            <!-- Nodo 4: Backend MCP -->
+            <g id="node-backend" class="iso-node" transform="translate(725, 250)">
+              <polygon points="0,-34 58,-12 0,10 -58,-12" fill="url(#grad-backend)" class="node-face"/>
+              <polygon points="-58,-12 0,10 0,42 -58,20" fill="#c7bcab" class="node-face"/>
+              <polygon points="58,-12 0,10 0,42 58,20" fill="#b4a795" class="node-face"/>
+              <text y="-8" text-anchor="middle" class="node-title">Backend MCP</text>
+              <text y="6" text-anchor="middle" class="node-sub">Tools / Datos</text>
+            </g>
+          </g>
+
+          <!-- Capa 5: HUD, Etiquetas de Tramo e Inspección de Cabecera I-PDU -->
+          <g id="layer-hud">
+            <g id="hud-banner" transform="translate(260, 48)">
+              <rect id="hud-banner-rect" x="-140" y="-16" width="280" height="32" rx="16" class="hud-pill"/>
+              <text id="hud-banner-text" text-anchor="middle" y="4" class="hud-text">MSAC: ALLOW (933 ns)</text>
+            </g>
+
+            <!-- Etiquetas de tramo posicionadas sin solapamiento -->
+            <g class="link-badge" transform="translate(252, 272)">
+              <rect x="-60" y="-12" width="120" height="24" rx="12"/>
+              <text text-anchor="middle" y="4">stdio JSON-RPC</text>
+            </g>
+            <g class="link-badge tunnel-badge" id="tunnel-label" transform="translate(476, 206)">
+              <rect id="tunnel-label-rect" x="-78" y="-12" width="156" height="24" rx="12"/>
+              <text id="tunnel-label-text" text-anchor="middle" y="4">I-PDU ChaCha20</text>
+            </g>
+            <g class="link-badge" transform="translate(716, 166)">
+              <rect x="-56" y="-12" width="112" height="24" rx="12"/>
+              <text text-anchor="middle" y="4">--backend-cmd</text>
+            </g>
+
+            <!-- Tarjeta inset inferior derecha: Inspección I-PDU / Taint -->
+            <g transform="translate(442, 294)">
+              <rect x="0" y="0" width="356" height="118" rx="10" class="inset-card"/>
+              <text x="14" y="21" class="inset-title" id="inset-title">TRAMA BINARIA I-PDU (36B HEADER)</text>
+              <text x="14" y="42" class="inset-line" id="inset-line-1">Word 0:  VER=1 · PROPOSE · TIER=1 · 0x0014</text>
+              <text x="14" y="61" class="inset-line" id="inset-line-2">Skill:   FNV-1a 64-bit (O(1) routing)</text>
+              <text x="14" y="80" class="inset-line" id="inset-line-3">Nonce:   CSPRNG 64-bit (/dev/urandom)</text>
+              <text x="14" y="99" class="inset-line inset-accent" id="inset-line-4">MAC:     SipHash-2-4 sobre Ciphertext</text>
+            </g>
+          </g>
+        </svg>
+
+        <div class="stage-footer">
+          <div class="legend">
+            <span class="leg-item"><i class="dot-leg leg-allow"></i> petición ALLOW</span>
+            <span class="leg-item"><i class="dot-leg leg-cipher"></i> I-PDU cifrada ChaCha20</span>
+            <span class="leg-item"><i class="dot-leg leg-drop"></i> ataque / DROP Zero-Connect</span>
+            <span class="leg-item"><i class="dot-leg leg-taint"></i> respuesta sensible (Taint)</span>
+          </div>
+          <div class="stage-controls">
+            <button type="button" id="btn-replay" class="icon-btn" title="Repetir paso (R)" aria-label="Repetir animación">↻</button>
+            <button type="button" id="btn-pause" class="icon-btn" title="Pausar / Reanudar (Espacio)" aria-label="Pausar o reanudar animación">⏸</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="stepper-card" aria-label="Progreso de la lección">
+        <div class="stepper-head">
+          <span class="stepper-kicker">EN ESTA GUÍA</span>
+          <span class="stepper-counter" id="stepper-counter">Paso 1 de 8</span>
+        </div>
+        <div class="stepper-track" id="stepper-track"></div>
+      </section>
+    </main>
+
+    <aside class="rail">
+      <article class="rail-card step-card">
+        <div class="step-top">
+          <span class="step-num" id="step-num">PASO 1 / 8</span>
+          <span class="step-badge" id="step-badge">CONTEXTO</span>
+        </div>
+
+        <h2 id="step-title">—</h2>
+        <p class="step-body" id="step-body"></p>
+
+        <div class="callout" id="step-callout">
+          <div class="callout-title" id="callout-title">CONVIENE SABER</div>
+          <p id="callout-body"></p>
+        </div>
+
+        <div class="diff-block">
+          <div class="diff-heading">QUÉ OCURRE EN ESTE PASO</div>
+          <ul class="diff-list" id="step-changes"></ul>
+        </div>
+
+        <div class="nav-buttons">
+          <button type="button" id="btn-prev" class="nav-btn">← Atrás</button>
+          <button type="button" id="btn-next" class="nav-btn nav-btn-primary">Siguiente →</button>
+        </div>
+        <div class="shortcuts">
+          <kbd>←</kbd> <kbd>→</kbd> paso · <kbd>R</kbd> repetir · <kbd>Space</kbd> pausa
+        </div>
+      </article>
+
+      <article class="rail-card learn-card">
+        <h3>APRENDERÁS</h3>
+        <ul class="learn-list" id="learn-list"></ul>
+      </article>
+    </aside>
+  </div>
+
+  <script src="/guide/app.js" defer></script>
+</body>
+</html>

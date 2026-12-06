@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 const INDEX_HTML: &str = include_str!("../../assets/dashboard/index.html");
 const STYLE_CSS: &str = include_str!("../../assets/dashboard/style.css");
 const APP_JS: &str = include_str!("../../assets/dashboard/app.js");
+const GUIDE_HTML: &str = include_str!("../../assets/guide/index.html");
+const GUIDE_CSS: &str = include_str!("../../assets/guide/style.css");
+const GUIDE_JS: &str = include_str!("../../assets/guide/app.js");
 
 /// Cota máxima de lectura desde el final de cada archivo JSONL (512 KiB) para evitar OOM.
 const MAX_LOG_READ_BYTES: u64 = 512 * 1024;
@@ -445,6 +448,17 @@ fn handle_http_client(mut stream: TcpStream, cfg: &DashboardConfig) {
                 "200 OK",
                 "application/javascript; charset=utf-8",
                 APP_JS.as_bytes(),
+            ),
+            "/guide" | "/guide/" | "/guide/index.html" => {
+                build_http_response("200 OK", "text/html; charset=utf-8", GUIDE_HTML.as_bytes())
+            }
+            "/guide/style.css" => {
+                build_http_response("200 OK", "text/css; charset=utf-8", GUIDE_CSS.as_bytes())
+            }
+            "/guide/app.js" => build_http_response(
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                GUIDE_JS.as_bytes(),
             ),
             "/api/snapshot" => {
                 let json = build_snapshot_json(cfg);

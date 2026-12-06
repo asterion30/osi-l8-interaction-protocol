@@ -135,6 +135,14 @@ body {
   border-color: var(--accent);
 }
 
+.btn-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .container {
   width: 100%;
   max-width: 1360px;

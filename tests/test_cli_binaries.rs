@@ -934,5 +934,15 @@ fn test_ilp_dashboard_binary_http_and_guardrail() {
     assert_eq!(parsed["stats"]["by_category"]["prompt_injection"], 1);
     assert_eq!(parsed["policy"]["loaded"], true);
 
+    // 5. GET /guide -> Guía interactiva embebida con CSP estricta
+    let mut s3 = TcpStream::connect(&dash_addr).expect("Connect /guide");
+    s3.write_all(b"GET /guide HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .expect("Write GET /guide");
+    let mut guide_resp = String::new();
+    std::io::Read::read_to_string(&mut s3, &mut guide_resp).expect("Read /guide");
+    assert!(guide_resp.starts_with("HTTP/1.1 200 OK"));
+    assert!(guide_resp.contains("Content-Security-Policy: default-src 'self'"));
+    assert!(guide_resp.contains("Interaction Layer Protocol (ILP)"));
+
     let _ = std::fs::remove_file(&tmp_log);
 }
