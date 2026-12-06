@@ -55,7 +55,7 @@ Este manual proporciona una guía integral para entender, compilar, ejecutar y t
 # Compilar la biblioteca y binarios
 cargo build --locked
 
-# Ejecutar la suite completa de tests unitarios y de integración (84 tests)
+# Ejecutar la suite completa de tests unitarios y de integración (88 tests)
 cargo test --locked --all-targets --all-features
 
 # Auditar y verificar el conteo formal de pruebas
@@ -401,12 +401,20 @@ Agrega el servidor en `~/.config/Claude/claude_desktop_config.json` (Linux) o `~
   ```
 - **Windsurf** (`~/.codeium/windsurf/mcp_config.json`) y **Cline** (`cline_mcp_settings.json`): utilizan exactamente el mismo esquema `mcpServers` mostrado para Cursor y Claude Desktop.
 
-##### Verificación Rápida en Vivo (Observabilidad Forense & Cifrado)
+##### Verificación Rápida en Vivo (Dashboard Web Inmutable, SIEM & Cifrado)
 ```bash
-# 1. Observar eventos ALLOW y bloqueos DROP (Zero-Connect) en tiempo real:
+# 1. Consola Web Inmutable de Observabilidad (Rust std-only, http://127.0.0.1:9090):
+./target/release/ilp_dashboard \
+  --listen 127.0.0.1:9090 \
+  --gateway 127.0.0.1:9002 \
+  --policy policies/default_msac.conf \
+  --sidecar-log ~/.capa8/sidecar_audit.jsonl \
+  --gateway-log ~/.capa8/gateway_audit.jsonl
+
+# 2. Observar eventos ALLOW y bloqueos DROP (Zero-Connect) en consola:
 tail -f ~/.capa8/sidecar_audit.jsonl ~/.capa8/gateway_audit.jsonl
 
-# 2. Comprobar que en el puerto 9002 solo viajan tramas I-PDU cifradas con ChaCha20:
+# 3. Comprobar que en el puerto 9002 solo viajan tramas I-PDU cifradas con ChaCha20:
 sudo tcpdump -i lo -n -l -X port 9002
 ```
 

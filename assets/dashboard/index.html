@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capa 8 (ILP) — Observability Dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">L8</div>
+      <div>
+        <h1>Capa 8 · ILP Observability</h1>
+        <p class="subtitle">RFC-ILP-2026 · Cognitive Firewall (MSAC) &amp; ChaCha20 I-PDU Tunnel</p>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <div class="status-pill" id="gateway-pill">
+        <span class="dot" id="gateway-dot"></span>
+        <span id="gateway-status">Verificando Gateway…</span>
+      </div>
+      <label class="toggle-refresh">
+        <input type="checkbox" id="auto-refresh" checked>
+        <span>Auto-refresh (2s)</span>
+      </label>
+      <button type="button" id="btn-refresh" class="btn">Actualizar</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid" aria-label="Métricas principales">
+      <article class="card kpi">
+        <span class="kpi-label">Eventos Analizados</span>
+        <strong class="kpi-value" id="kpi-total">0</strong>
+        <span class="kpi-meta" id="kpi-sources">Sidecar: 0 · Gateway: 0</span>
+      </article>
+      <article class="card kpi kpi-allow">
+        <span class="kpi-label">Aprobados (ALLOW)</span>
+        <strong class="kpi-value" id="kpi-allow">0</strong>
+        <span class="kpi-meta">Túnel binario ChaCha20 + MAC</span>
+      </article>
+      <article class="card kpi kpi-drop">
+        <span class="kpi-label">Bloqueados (DROP)</span>
+        <strong class="kpi-value" id="kpi-drop">0</strong>
+        <span class="kpi-meta" id="kpi-block-rate">Tasa de bloqueo: 0%</span>
+      </article>
+      <article class="card kpi kpi-zero">
+        <span class="kpi-label">Zero-Connect Drops</span>
+        <strong class="kpi-value" id="kpi-zero-connect">0</strong>
+        <span class="kpi-meta">0 bytes enviados al Gateway</span>
+      </article>
+    </section>
+
+    <section class="two-col">
+      <article class="card">
+        <div class="card-header">
+          <h2>Desglose de Amenazas Bloqueadas</h2>
+          <span class="badge-neutral">MSAC + Crypto</span>
+        </div>
+        <div class="bars" id="threat-bars"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>Política MSAC &amp; Taint Tracking</h2>
+          <span class="badge-neutral" id="policy-badge">Política</span>
+        </div>
+        <dl class="policy-grid" id="policy-details"></dl>
+        <div class="taint-section">
+          <h3>Etiquetas de Tinte Detectadas</h3>
+          <div class="taint-chips" id="taint-chips"></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="card">
+      <div class="card-header feed-header">
+        <div>
+          <h2>Timeline Forense SIEM (JSONL)</h2>
+          <p class="muted" id="last-updated">Última lectura: —</p>
+        </div>
+        <div class="filters" role="group" aria-label="Filtros de eventos">
+          <select id="filter-component" aria-label="Filtrar por componente">
+            <option value="all">Todos los componentes</option>
+            <option value="mcp_sidecar">Solo Sidecar</option>
+            <option value="mcp_gateway">Solo Gateway</option>
+          </select>
+          <select id="filter-verdict" aria-label="Filtrar por veredicto">
+            <option value="all">ALLOW y DROP</option>
+            <option value="DROP">Solo DROP</option>
+            <option value="ALLOW">Solo ALLOW</option>
+          </select>
+          <input type="search" id="filter-search" placeholder="Buscar motivo, UUID o performativa…">
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="events-table">
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Componente</th>
+              <th>Veredicto</th>
+              <th>Performativa / Código</th>
+              <th>Session UUID</th>
+              <th>Detalle Forense</th>
+            </tr>
+          </thead>
+          <tbody id="events-body">
+            <tr>
+              <td colspan="6" class="empty-row">Cargando eventos forenses…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>ilp_dashboard · Rust std-only immutable binary · Read-only Observability Plane</span>
+    <span id="log-paths"></span>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

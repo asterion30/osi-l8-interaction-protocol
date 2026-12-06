@@ -853,3 +853,86 @@ done
     let sc_status = sc_child.wait().expect("Wait for sidecar");
     assert!(sc_status.success());
 }
+
+#[test]
+fn test_ilp_dashboard_binary_http_and_guardrail() {
+    let dash_bin = env!("CARGO_BIN_EXE_ilp_dashboard");
+
+    // 1. Guardrail: enlace no-loopback sin --allow-non-loopback debe fallar
+    let blocked = Command::new(dash_bin)
+        .args(["--listen", "0.0.0.0:19090", "--check-config"])
+        .output()
+        .expect("Run ilp_dashboard guardrail check");
+    assert!(
+        !blocked.status.success(),
+        "Dashboard must reject non-loopback bind without --allow-non-loopback"
+    );
+
+    // 2. Levantar dashboard en puerto efímero con log temporal
+    let dash_port = TcpListener::bind("127.0.0.1:0")
+        .expect("Bind ephemeral port")
+        .local_addr()
+        .expect("Local addr")
+        .port();
+    let dash_addr = format!("127.0.0.1:{}", dash_port);
+
+    let tmp_log = std::env::temp_dir().join(format!("ilp_dash_e2e_{}.jsonl", std::process::id()));
+    std::fs::write(
+        &tmp_log,
+        "{\"timestamp_ms\":1796487269603,\"component\":\"mcp_sidecar\",\"session_uuid\":999,\"verdict\":\"DROP\",\"error_code\":-32007,\"reason\":\"Prompt Injection test\"}\n",
+    )
+    .expect("Write temp jsonl");
+
+    let dash_child = Command::new(dash_bin)
+        .args([
+            "--listen",
+            &dash_addr,
+            "--sidecar-log",
+            tmp_log.to_str().unwrap(),
+            "--policy",
+            "policies/default_msac.conf",
+        ])
+        .spawn()
+        .expect("Spawn ilp_dashboard");
+    let _dash_guard = ChildGuard(dash_child);
+
+    let mut ready = false;
+    for _ in 0..50 {
+        if TcpStream::connect(&dash_addr).is_ok() {
+            ready = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    assert!(ready, "ilp_dashboard must be listening");
+
+    // 3. GET / -> HTML con CSP estricta
+    let mut s1 = TcpStream::connect(&dash_addr).expect("Connect /");
+    s1.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .expect("Write GET /");
+    let mut html_resp = String::new();
+    std::io::Read::read_to_string(&mut s1, &mut html_resp).expect("Read /");
+    assert!(html_resp.starts_with("HTTP/1.1 200 OK"));
+    assert!(html_resp.contains("Content-Security-Policy: default-src 'self'"));
+    assert!(html_resp.contains("Capa 8 · ILP Observability"));
+
+    // 4. GET /api/snapshot -> JSON válido con métricas reales
+    let mut s2 = TcpStream::connect(&dash_addr).expect("Connect /api/snapshot");
+    s2.write_all(b"GET /api/snapshot HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .expect("Write GET /api/snapshot");
+    let mut api_resp = String::new();
+    std::io::Read::read_to_string(&mut s2, &mut api_resp).expect("Read /api/snapshot");
+    assert!(api_resp.starts_with("HTTP/1.1 200 OK"));
+    let body = api_resp
+        .split("\r\n\r\n")
+        .nth(1)
+        .expect("HTTP body separator");
+    let parsed: serde_json::Value = serde_json::from_str(body).expect("Parse snapshot JSON");
+    assert_eq!(parsed["stats"]["total"], 1);
+    assert_eq!(parsed["stats"]["dropped"], 1);
+    assert_eq!(parsed["stats"]["zero_connect_drops"], 1);
+    assert_eq!(parsed["stats"]["by_category"]["prompt_injection"], 1);
+    assert_eq!(parsed["policy"]["loaded"], true);
+
+    let _ = std::fs::remove_file(&tmp_log);
+}
